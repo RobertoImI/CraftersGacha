@@ -13,6 +13,7 @@ import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import org.crafterscr.craftersgacha.data.GachaDefinition;
+import org.crafterscr.craftersgacha.data.Rarity;
 
 import java.util.List;
 import java.util.Locale;
@@ -365,6 +366,15 @@ public final class GachaPreviewMenu extends ChestMenu {
                         .getHoverName()
                         .copy();
 
+        // El nombre completo toma el color de la rareza.
+        if (reward.getRarity() != Rarity.COMUN) {
+            name.withStyle(
+                    reward
+                            .getRarity()
+                            .getColor()
+            );
+        }
+
         name.append(
                 Component.literal(
                                 " ×"
@@ -388,6 +398,22 @@ public final class GachaPreviewMenu extends ChestMenu {
                                 ChatFormatting.YELLOW
                         )
         );
+
+        if (reward.getRarity() != Rarity.COMUN) {
+            name.append(
+                    Component.literal(
+                                    " • "
+                                            + reward
+                                            .getRarity()
+                                            .getDisplayName()
+                            )
+                            .withStyle(
+                                    reward
+                                            .getRarity()
+                                            .getColor()
+                            )
+            );
+        }
 
         preview.set(
                 DataComponents.CUSTOM_NAME,

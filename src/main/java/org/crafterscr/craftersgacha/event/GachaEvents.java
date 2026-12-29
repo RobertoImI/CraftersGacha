@@ -24,6 +24,7 @@ import org.crafterscr.craftersgacha.data.GachaChestLink;
 import org.crafterscr.craftersgacha.data.GachaDefinition;
 import org.crafterscr.craftersgacha.data.GachaManager;
 import org.crafterscr.craftersgacha.runtime.GachaSpinManager;
+import org.crafterscr.craftersgacha.service.ChestAnimationManager;
 import org.crafterscr.craftersgacha.service.GachaPreviewService;
 import org.crafterscr.craftersgacha.service.HologramService;
 import org.crafterscr.craftersgacha.service.ParticleService;
@@ -82,6 +83,8 @@ public final class GachaEvents {
                 event.getServer()
         );
 
+        ChestAnimationManager.clear();
+
         GachaManager.shutdown(
                 event.getServer()
         );
@@ -102,15 +105,22 @@ public final class GachaEvents {
                 event.getServer()
         );
 
+        /*
+         * Animaciones sobre los cofres.
+         */
+        ChestAnimationManager.tick(
+                event.getServer()
+        );
+
         int tick =
                 event.getServer()
                         .getTickCount();
 
         /*
-         * Partículas decorativas:
-         * cada 10 ticks = 2 veces por segundo.
+         * Partículas decorativas. El servicio decide
+         * la frecuencia según la forma.
          */
-        if (tick % 10 == 0) {
+        if (tick % 2 == 0) {
             ParticleService.tick(
                     event.getServer()
             );
@@ -241,7 +251,8 @@ public final class GachaEvents {
         GachaSpinManager.start(
                 player,
                 definition,
-                true
+                true,
+                link
         );
     }
 

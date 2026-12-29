@@ -327,6 +327,11 @@ public final class HologramService {
             return;
         }
 
+        // Vuelve a aparecer cuando termina la animación del cofre.
+        if (ChestAnimationManager.isActive(link)) {
+            return;
+        }
+
         MutableComponent component =
                 buildComponent(
                         definition

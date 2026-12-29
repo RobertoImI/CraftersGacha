@@ -245,6 +245,8 @@ public final class GachaDefinition {
 
         private double weight;
 
+        private Rarity rarity = Rarity.COMUN;
+
         public Reward(
                 int id,
                 ItemStack item,
@@ -285,13 +287,25 @@ public final class GachaDefinition {
             this.weight = weight;
         }
 
+        public Rarity getRarity() {
+            return rarity;
+        }
+
+        public void setRarity(Rarity rarity) {
+            this.rarity = rarity;
+        }
+
         public Reward copy() {
-            return new Reward(
+            Reward copy = new Reward(
                     id,
                     item.copy(),
                     amount,
                     weight
             );
+
+            copy.setRarity(rarity);
+
+            return copy;
         }
     }
 
@@ -347,6 +361,8 @@ public final class GachaDefinition {
          */
         private JsonElement unavailableParticle;
 
+        private ParticleShape shape = ParticleShape.NUBE;
+
         private int count = 3;
 
         private double radius = 0.45D;
@@ -376,6 +392,14 @@ public final class GachaDefinition {
 
         public void setUnavailableParticle(JsonElement unavailableParticle) {
             this.unavailableParticle = unavailableParticle;
+        }
+
+        public ParticleShape getShape() {
+            return shape;
+        }
+
+        public void setShape(ParticleShape shape) {
+            this.shape = shape;
         }
 
         public int getCount() {

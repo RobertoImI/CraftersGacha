@@ -1,15 +1,22 @@
 package org.crafterscr.craftersgacha.runtime;
 
 import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.Vec3;
 import org.crafterscr.craftersgacha.data.GachaDefinition;
+import org.crafterscr.craftersgacha.data.Rarity;
 import org.crafterscr.craftersgacha.menu.LockedChestMenu;
+import org.crafterscr.craftersgacha.service.CelebrationService;
+import org.crafterscr.craftersgacha.service.ChestAnimation;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -39,6 +46,9 @@ public final class GachaSpinSession {
 
     private final List<ItemStack> reel;
 
+    /** Rareza de cada puesto de la ruleta, en el mismo orden que reel. */
+    private final List<Rarity> reelRarities = new ArrayList<>();
+
     private final GachaDefinition.Reward finalReward;
 
     private int cursor = 0;
@@ -48,6 +58,22 @@ public final class GachaSpinSession {
     private int ticksUntilNext = 0;
 
     private boolean awarded = false;
+
+    private boolean titleShown = false;
+
+    private final String gachaId;
+
+    /** Las pruebas de /gacha test no se anuncian en el chat. */
+    private final boolean announce;
+
+    /** Dónde celebrar. Null si la tirada no salió de un cofre. */
+    private final Vec3 celebrationPos;
+
+    /** El mundo del cofre, por si el jugador cambia de dimensión. */
+    private final ServerLevel celebrationLevel;
+
+    /** Lo que ven los jugadores de alrededor. Puede ser null. */
+    private ChestAnimation animation;
 
     /**
      * Tiempo que dejamos visible el premio final.
@@ -59,8 +85,15 @@ public final class GachaSpinSession {
             UUID token,
             SimpleContainer container,
             GachaDefinition definition,
-            GachaDefinition.Reward finalReward
+            GachaDefinition.Reward finalReward,
+            Vec3 celebrationPos,
+            boolean announce
     ) {
+        this.gachaId = definition.getId();
+        this.celebrationPos = celebrationPos;
+        this.celebrationLevel = player.serverLevel();
+        this.announce = announce;
+
         this.playerId =
                 player.getUUID();
 
@@ -82,6 +115,19 @@ public final class GachaSpinSession {
         prepareBackground();
 
         renderWindow();
+    }
+
+    public void setAnimation(ChestAnimation animation) {
+        this.animation = animation;
+    }
+
+    /** Objeto que está ahora en el centro de la ruleta. */
+    public ItemStack getCenterItem() {
+        return reel.get(cursor + CENTER_OFFSET);
+    }
+
+    public Rarity getCenterRarity() {
+        return reelRarities.get(cursor + CENTER_OFFSET);
     }
 
     /**
@@ -109,8 +155,14 @@ public final class GachaSpinSession {
         if (awarded) {
             finishHoldTicks--;
 
+            // La ruleta taparía el título: esperamos a que se cierre.
+            if (!isOurMenuOpen(player)) {
+                showTitleOnce(player);
+            }
+
             if (finishHoldTicks <= 0) {
                 closeOurMenu(player);
+                showTitleOnce(player);
 
                 return true;
             }
@@ -143,6 +195,15 @@ public final class GachaSpinSession {
                 0.45F,
                 pitch
         );
+
+        if (animation != null) {
+            animation.onStep(
+                    getCenterItem(),
+                    getCenterRarity(),
+                    steps / (double) TOTAL_STEPS,
+                    pitch
+            );
+        }
 
         if (steps >= TOTAL_STEPS) {
             finish(player);
@@ -211,32 +272,59 @@ public final class GachaSpinSession {
                 1.25F
         );
 
-        player.sendSystemMessage(
-                net.minecraft.network.chat.Component
+        Rarity rarity =
+                finalReward.getRarity();
+
+        MutableComponent message =
+                Component
                         .literal("¡Ganaste ")
                         .withStyle(ChatFormatting.GOLD)
                         .append(
-                                net.minecraft.network.chat.Component
-                                        .literal(
-                                                finalReward.getAmount()
-                                                        + "x "
-                                                        + finalReward
-                                                        .getItem()
-                                                        .getHoverName()
-                                                        .getString()
-                                        )
-                                        .withStyle(
-                                                ChatFormatting.YELLOW
-                                        )
+                                CelebrationService.describe(
+                                        finalReward
+                                )
                         )
-                        .append(
-                                net.minecraft.network.chat.Component
-                                        .literal("!")
-                                        .withStyle(
-                                                ChatFormatting.GOLD
-                                        )
-                        )
+                        .append("!");
+
+        if (rarity != Rarity.COMUN) {
+            message.append(
+                    Component
+                            .literal(" [" + rarity.getDisplayName() + "]")
+                            .withStyle(rarity.getColor())
+            );
+        }
+
+        player.sendSystemMessage(message);
+
+        if (animation != null) {
+            animation.onFinish(finalReward);
+        }
+
+        ServerLevel level =
+                celebrationPos != null
+                        ? celebrationLevel
+                        : player.serverLevel();
+
+        Vec3 center =
+                celebrationPos != null
+                        ? celebrationPos
+                        : player.position().add(0.0D, 1.5D, 0.0D);
+
+        CelebrationService.burst(
+                level,
+                center,
+                rarity
         );
+
+        if (announce) {
+            CelebrationService.announce(
+                    level,
+                    center,
+                    player,
+                    finalReward,
+                    gachaId
+            );
+        }
     }
 
     /**
@@ -269,6 +357,7 @@ public final class GachaSpinSession {
 
             if (reward == null) {
                 result.add(ItemStack.EMPTY);
+                reelRarities.add(Rarity.COMUN);
 
                 continue;
             }
@@ -278,6 +367,8 @@ public final class GachaSpinSession {
                             reward
                     )
             );
+
+            reelRarities.add(reward.getRarity());
         }
 
         /*
@@ -291,6 +382,11 @@ public final class GachaSpinSession {
                 createVisualStack(
                         selectedReward
                 )
+        );
+
+        reelRarities.set(
+                TOTAL_STEPS + CENTER_OFFSET,
+                selectedReward.getRarity()
         );
 
         return result;
@@ -432,15 +528,35 @@ public final class GachaSpinSession {
         }
     }
 
-    private void closeOurMenu(
+    private void showTitleOnce(
             ServerPlayer player
     ) {
-        if (player.containerMenu
+        if (titleShown) {
+            return;
+        }
+
+        titleShown = true;
+
+        CelebrationService.showTitle(
+                player,
+                finalReward
+        );
+    }
+
+    private boolean isOurMenuOpen(
+            ServerPlayer player
+    ) {
+        return player.containerMenu
                 instanceof LockedChestMenu menu
                 && menu
                 .getSessionToken()
-                .equals(token)) {
+                .equals(token);
+    }
 
+    private void closeOurMenu(
+            ServerPlayer player
+    ) {
+        if (isOurMenuOpen(player)) {
             player.closeContainer();
         }
     }

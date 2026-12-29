@@ -7,8 +7,11 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.item.ItemStack;
+import org.crafterscr.craftersgacha.data.GachaChestLink;
 import org.crafterscr.craftersgacha.data.GachaDefinition;
 import org.crafterscr.craftersgacha.menu.LockedChestMenu;
+import org.crafterscr.craftersgacha.service.ChestAnimationManager;
+import org.crafterscr.craftersgacha.util.GachaBlockUtil;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -25,10 +28,16 @@ public final class GachaSpinManager {
     private GachaSpinManager() {
     }
 
+    /**
+     * link es el cofre desde el que se juega. Puede ser null
+     * (por ejemplo /gacha test sin mirar un cofre): en ese caso
+     * no hay animación en el mundo.
+     */
     public static boolean start(
             ServerPlayer player,
             GachaDefinition definition,
-            boolean consumeKey
+            boolean consumeKey,
+            GachaChestLink link
     ) {
         if (SESSIONS.containsKey(player.getUUID())) {
             player.sendSystemMessage(
@@ -173,8 +182,29 @@ public final class GachaSpinManager {
                         token,
                         displayContainer,
                         definition,
-                        finalReward
+                        finalReward,
+                        link == null
+                                ? null
+                                : GachaBlockUtil
+                                .getChestCenter(
+                                        player.serverLevel(),
+                                        link.pos()
+                                )
+                                .add(0.0D, 1.75D, 0.0D),
+                        consumeKey
                 );
+
+        if (link != null) {
+            session.setAnimation(
+                    ChestAnimationManager.start(
+                            player,
+                            link,
+                            definition,
+                            session.getCenterItem(),
+                            session.getCenterRarity()
+                    )
+            );
+        }
 
         SESSIONS.put(
                 player.getUUID(),

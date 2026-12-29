@@ -20,6 +20,8 @@ import net.minecraft.world.item.ItemStack;
 import org.crafterscr.craftersgacha.data.GachaChestLink;
 import org.crafterscr.craftersgacha.data.GachaDefinition;
 import org.crafterscr.craftersgacha.data.GachaManager;
+import org.crafterscr.craftersgacha.data.ParticleShape;
+import org.crafterscr.craftersgacha.data.Rarity;
 import org.crafterscr.craftersgacha.runtime.GachaSpinManager;
 import org.crafterscr.craftersgacha.service.HologramService;
 import org.crafterscr.craftersgacha.util.GachaBlockUtil;
@@ -104,6 +106,20 @@ public final class GachaCommands {
                     return builder.buildFuture();
                 }
             };
+
+    private static final SuggestionProvider<CommandSourceStack> RARITIES =
+            (context, builder) ->
+                    SharedSuggestionProvider.suggest(
+                            Rarity.ids(),
+                            builder
+                    );
+
+    private static final SuggestionProvider<CommandSourceStack> SHAPES =
+            (context, builder) ->
+                    SharedSuggestionProvider.suggest(
+                            ParticleShape.ids(),
+                            builder
+                    );
 
     // =====================================================================
     // Registro
@@ -364,6 +380,34 @@ public final class GachaCommands {
                                                                                                                                 context,
                                                                                                                                 "weight"
                                                                                                                         )
+                                                                                                                )
+                                                                                                        )
+                                                                                        )
+                                                                        )
+                                                        )
+                                        )
+
+                                        // ---------------------------------
+                                        // reward rarity
+                                        // ---------------------------------
+
+                                        .then(
+                                                Commands.literal("rarity")
+                                                        .then(
+                                                                Commands.argument("id", StringArgumentType.word())
+                                                                        .suggests(GACHA_IDS)
+                                                                        .then(
+                                                                                Commands.argument("reward", IntegerArgumentType.integer(1))
+                                                                                        .suggests(REWARD_IDS)
+                                                                                        .then(
+                                                                                                Commands.argument("rarity", StringArgumentType.word())
+                                                                                                        .suggests(RARITIES)
+                                                                                                        .executes(context ->
+                                                                                                                rewardRarity(
+                                                                                                                        context.getSource(),
+                                                                                                                        StringArgumentType.getString(context, "id"),
+                                                                                                                        IntegerArgumentType.getInteger(context, "reward"),
+                                                                                                                        StringArgumentType.getString(context, "rarity")
                                                                                                                 )
                                                                                                         )
                                                                                         )
@@ -677,6 +721,25 @@ public final class GachaCommands {
 
                         .then(
                                 Commands.literal("particle")
+
+                                        .then(
+                                                Commands.literal("shape")
+                                                        .then(
+                                                                Commands.argument("id", StringArgumentType.word())
+                                                                        .suggests(GACHA_IDS)
+                                                                        .then(
+                                                                                Commands.argument("shape", StringArgumentType.word())
+                                                                                        .suggests(SHAPES)
+                                                                                        .executes(context ->
+                                                                                                particleShape(
+                                                                                                        context.getSource(),
+                                                                                                        StringArgumentType.getString(context, "id"),
+                                                                                                        StringArgumentType.getString(context, "shape")
+                                                                                                )
+                                                                                        )
+                                                                        )
+                                                        )
+                                        )
 
                                         .then(
                                                 Commands.literal("set")
@@ -1156,6 +1219,64 @@ public final class GachaCommands {
         return 1;
     }
 
+    private static int rewardRarity(
+            CommandSourceStack source,
+            String id,
+            int rewardId,
+            String rarityId
+    ) {
+        GachaDefinition definition =
+                requireGacha(source, id);
+
+        if (definition == null) {
+            return 0;
+        }
+
+        GachaDefinition.Reward reward =
+                definition
+                        .findReward(rewardId)
+                        .orElse(null);
+
+        if (reward == null) {
+            source.sendFailure(
+                    Component.literal("No existe ese premio.")
+            );
+
+            return 0;
+        }
+
+        Rarity rarity =
+                Rarity.byId(rarityId);
+
+        if (rarity == null) {
+            source.sendFailure(
+                    Component.literal(
+                            "Rareza no válida. Usa: "
+                                    + String.join(", ", Rarity.ids())
+                    )
+            );
+
+            return 0;
+        }
+
+        reward.setRarity(rarity);
+
+        GachaManager
+                .get(source.getServer())
+                .save();
+
+        success(
+                source,
+                "Premio #"
+                        + rewardId
+                        + " ahora es "
+                        + rarity.getDisplayName()
+                        + "."
+        );
+
+        return 1;
+    }
+
     private static int replaceReward(
             CommandSourceStack source,
             String id,
@@ -1286,8 +1407,9 @@ public final class GachaCommands {
                                     + reward.getWeight()
                                     + " | "
                                     + formatPercent(chance)
-                                    + "%"
-                    ),
+                                    + "% | "
+                                    + reward.getRarity().getDisplayName()
+                    ).withStyle(reward.getRarity().getColor()),
                     false
             );
         }
@@ -1801,6 +1923,63 @@ public final class GachaCommands {
         return 1;
     }
 
+    private static int particleShape(
+            CommandSourceStack source,
+            String id,
+            String shapeId
+    ) {
+        GachaDefinition definition =
+                requireGacha(source, id);
+
+        if (definition == null) {
+            return 0;
+        }
+
+        ParticleShape shape =
+                ParticleShape.byId(shapeId);
+
+        if (shape == null) {
+            source.sendFailure(
+                    Component.literal(
+                            "Forma no válida. Usa: "
+                                    + String.join(", ", ParticleShape.ids())
+                    )
+            );
+
+            return 0;
+        }
+
+        GachaDefinition.ParticleSettings settings =
+                definition.getParticleSettings();
+
+        settings.setShape(shape);
+        settings.setEnabled(true);
+
+        /*
+         * Con el radio por defecto (0.45) las formas
+         * quedarían escondidas dentro del cofre.
+         */
+        if (shape != ParticleShape.NUBE
+                && settings.getRadius() < 0.8D) {
+            settings.setRadius(0.9D);
+        }
+
+        GachaManager
+                .get(source.getServer())
+                .save();
+
+        success(
+                source,
+                "Forma de partículas: "
+                        + shape.getId()
+                        + " (radio "
+                        + settings.getRadius()
+                        + ")."
+        );
+
+        return 1;
+    }
+
     private static int particleSettings(
             CommandSourceStack source,
             String id,
@@ -1895,13 +2074,39 @@ public final class GachaCommands {
                 source.getPlayerOrException();
 
         /*
+         * Si el admin mira un cofre de este mismo Gacha,
+         * la prueba incluye la animación para los demás.
+         */
+        BlockPos pos =
+                GachaBlockUtil.getLookedAtBlock(
+                        player,
+                        8.0D
+                );
+
+        GachaChestLink link =
+                pos == null
+                        ? null
+                        : GachaManager
+                        .get(source.getServer())
+                        .getChest(
+                                player.serverLevel(),
+                                pos
+                        );
+
+        if (link != null
+                && !link.gachaId().equals(definition.getId())) {
+            link = null;
+        }
+
+        /*
          * false = no consumir llave.
          */
         boolean success =
                 GachaSpinManager.start(
                         player,
                         definition,
-                        false
+                        false,
+                        link
                 );
 
         return success ? 1 : 0;

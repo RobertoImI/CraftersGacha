@@ -499,6 +499,11 @@ public final class GachaManager {
                             reward.getWeight()
                     );
 
+                    rewardJson.addProperty(
+                            "rarity",
+                            reward.getRarity().getId()
+                    );
+
                     rewardJson.add(
                             "item",
                             encodeItem(reward.getItem())
@@ -574,6 +579,11 @@ public final class GachaManager {
                 particle.addProperty(
                         "enabled",
                         settings.isEnabled()
+                );
+
+                particle.addProperty(
+                        "shape",
+                        settings.getShape().getId()
                 );
 
                 particle.addProperty(
@@ -819,14 +829,35 @@ public final class GachaManager {
                                         .get("weight")
                                         .getAsDouble();
 
-                        definition.addLoadedReward(
+                        GachaDefinition.Reward reward =
                                 new GachaDefinition.Reward(
                                         rewardId,
                                         item,
                                         amount,
                                         weight
-                                )
-                        );
+                                );
+
+                        // Los archivos anteriores no tienen rareza: quedan en común.
+                        if (rewardJson.has("rarity")) {
+                            Rarity rarity =
+                                    Rarity.byId(
+                                            rewardJson
+                                                    .get("rarity")
+                                                    .getAsString()
+                                    );
+
+                            if (rarity != null) {
+                                reward.setRarity(rarity);
+                            } else {
+                                CraftersGacha.LOGGER.warn(
+                                        "Rareza desconocida en {} premio #{}: se usará común.",
+                                        id,
+                                        rewardId
+                                );
+                            }
+                        }
+
+                        definition.addLoadedReward(reward);
                     }
                 }
 
@@ -902,6 +933,19 @@ public final class GachaManager {
                                     .get("enabled")
                                     .getAsBoolean()
                     );
+
+                    if (particleJson.has("shape")) {
+                        ParticleShape shape =
+                                ParticleShape.byId(
+                                        particleJson
+                                                .get("shape")
+                                                .getAsString()
+                                );
+
+                        if (shape != null) {
+                            settings.setShape(shape);
+                        }
+                    }
 
                     if (particleJson.has("count")) {
                         settings.setCount(
