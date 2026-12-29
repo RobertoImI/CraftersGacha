@@ -13,6 +13,7 @@ import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import org.crafterscr.craftersgacha.data.GachaChestLink;
 import org.crafterscr.craftersgacha.data.GachaDefinition;
 import org.crafterscr.craftersgacha.data.GachaManager;
@@ -283,7 +284,21 @@ public final class HologramService {
                         && holograms
                         .getFirst()
                         .getTags()
-                        .contains(expectedHash);
+                        .contains(expectedHash)
+
+                        /*
+                         * Si el cofre pasó de simple a doble (o al revés),
+                         * el holograma ya no está centrado y se reconstruye.
+                         */
+                        && holograms
+                        .getFirst()
+                        .position()
+                        .distanceToSqr(
+                                getHologramPosition(
+                                        level,
+                                        link.pos()
+                                )
+                        ) < 0.01D;
 
         if (valid) {
             return;
@@ -374,10 +389,16 @@ public final class HologramService {
 
         display.setNoGravity(true);
 
+        Vec3 position =
+                getHologramPosition(
+                        level,
+                        link.pos()
+                );
+
         display.setPos(
-                link.pos().getX() + 0.5D,
-                link.pos().getY() + 1.65D,
-                link.pos().getZ() + 0.5D
+                position.x,
+                position.y,
+                position.z
         );
 
         display.addTag(GLOBAL_TAG);
@@ -433,7 +454,9 @@ public final class HologramService {
     ) {
         String keyDescription;
 
-        if (definition.getKey() == null) {
+        if (definition.hasUnavailableKey()) {
+            keyDescription = "No disponible";
+        } else if (definition.getKey() == null) {
             keyDescription = "Gratis";
         } else {
             keyDescription =
@@ -469,6 +492,22 @@ public final class HologramService {
                 );
     }
 
+    private static Vec3 getHologramPosition(
+            ServerLevel level,
+            BlockPos pos
+    ) {
+        return GachaBlockUtil
+                .getChestCenter(
+                        level,
+                        pos
+                )
+                .add(
+                        0.0D,
+                        1.65D,
+                        0.0D
+                );
+    }
+
     private static String getBaseTag(
             BlockPos pos
     ) {
@@ -491,7 +530,10 @@ public final class HologramService {
     private static String getHashTag(
             GachaDefinition definition
     ) {
-        int keyHash = 0;
+        int keyHash =
+                definition.hasUnavailableKey()
+                        ? -1
+                        : 0;
 
         if (definition.getKey() != null) {
             keyHash =

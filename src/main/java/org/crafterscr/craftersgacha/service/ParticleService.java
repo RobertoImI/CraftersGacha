@@ -5,10 +5,11 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
 import org.crafterscr.craftersgacha.data.GachaChestLink;
 import org.crafterscr.craftersgacha.data.GachaDefinition;
 import org.crafterscr.craftersgacha.data.GachaManager;
+import org.crafterscr.craftersgacha.util.GachaBlockUtil;
 
 /**
  * Genera partículas alrededor de los cofres.
@@ -57,12 +58,18 @@ public final class ParticleService {
                 continue;
             }
 
+            Vec3 center =
+                    GachaBlockUtil.getChestCenter(
+                            level,
+                            link.pos()
+                    );
+
             level.sendParticles(
                     settings.getParticle(),
 
-                    link.pos().getX() + 0.5D,
-                    link.pos().getY() + 1.0D,
-                    link.pos().getZ() + 0.5D,
+                    center.x,
+                    center.y + 1.0D,
+                    center.z,
 
                     settings.getCount(),
 

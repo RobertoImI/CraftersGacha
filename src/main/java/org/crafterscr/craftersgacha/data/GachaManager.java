@@ -17,6 +17,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.*;
 
 /**
@@ -47,6 +48,16 @@ public final class GachaManager {
                     .create();
 
     private final Path file;
+
+    /**
+     * true cuando gachas.json existe pero no se pudo leer.
+     *
+     * Mientras tanto no escribimos nada, para no reemplazar
+     * el archivo del admin por una configuración vacía.
+     */
+    private boolean saveBlocked = false;
+
+    private boolean lastSaveOk = true;
 
     private GachaManager(MinecraftServer server) {
         this.server = server;
@@ -327,11 +338,20 @@ public final class GachaManager {
         );
     }
 
-    public void reload() {
-        gachas.clear();
-        chestLinks.clear();
+    /**
+     * Devuelve false si el archivo tiene un error. En ese caso
+     * se mantiene la configuración que ya estaba en memoria.
+     */
+    public boolean reload() {
+        return load();
+    }
 
-        load();
+    public boolean isSaveBlocked() {
+        return saveBlocked;
+    }
+
+    public boolean isLastSaveOk() {
+        return lastSaveOk;
     }
 
     /**
@@ -420,7 +440,21 @@ public final class GachaManager {
     // Guardado
     // =====================================================================
 
-    public synchronized void save() {
+    /**
+     * Devuelve true si la configuración quedó guardada en disco.
+     */
+    public synchronized boolean save() {
+        if (saveBlocked) {
+            lastSaveOk = false;
+
+            CraftersGacha.LOGGER.error(
+                    "No se guardó CraftersGacha: {} tiene un error. Corrígelo y usa /gacha reload.",
+                    file
+            );
+
+            return false;
+        }
+
         try {
             Files.createDirectories(file.getParent());
 
@@ -473,6 +507,13 @@ public final class GachaManager {
                     rewards.add(rewardJson);
                 }
 
+                // Premios de mods ausentes: se devuelven tal como estaban.
+                for (GachaDefinition.UnavailableReward reward :
+                        definition.getUnavailableRewards()) {
+
+                    rewards.add(reward.json());
+                }
+
                 object.add("rewards", rewards);
 
                 // ---------------------------------------------------------
@@ -496,6 +537,11 @@ public final class GachaManager {
                     );
 
                     object.add("key", key);
+                } else if (definition.hasUnavailableKey()) {
+                    object.add(
+                            "key",
+                            definition.getUnavailableKey()
+                    );
                 }
 
                 // ---------------------------------------------------------
@@ -547,7 +593,9 @@ public final class GachaManager {
 
                 particle.add(
                         "options",
-                        encodeParticle(
+                        settings.getUnavailableParticle() != null
+                                ? settings.getUnavailableParticle()
+                                : encodeParticle(
                                 settings.getParticle()
                         )
                 );
@@ -614,27 +662,85 @@ public final class GachaManager {
                     chests
             );
 
-            Files.writeString(
-                    file,
-                    gson.toJson(root),
-                    StandardCharsets.UTF_8
+            writeSafely(
+                    gson.toJson(root)
             );
 
+            lastSaveOk = true;
+
         } catch (Exception exception) {
+            lastSaveOk = false;
+
             CraftersGacha.LOGGER.error(
                     "No se pudo guardar CraftersGacha.",
                     exception
             );
         }
+
+        return lastSaveOk;
+    }
+
+    /**
+     * Escribe primero en un archivo temporal y después lo intercambia.
+     *
+     * Si el servidor se cae a mitad de la escritura, gachas.json
+     * sigue completo. La versión anterior queda en gachas.json.bak.
+     */
+    private void writeSafely(
+            String json
+    ) throws IOException {
+        if (Files.exists(file)) {
+            // Sin cambios: así no pisamos el .bak con una copia idéntica.
+            if (Files.readString(file, StandardCharsets.UTF_8)
+                    .equals(json)) {
+                return;
+            }
+
+            Files.copy(
+                    file,
+                    file.resolveSibling("gachas.json.bak"),
+                    StandardCopyOption.REPLACE_EXISTING
+            );
+        }
+
+        Path temporary =
+                file.resolveSibling("gachas.json.tmp");
+
+        Files.writeString(
+                temporary,
+                json,
+                StandardCharsets.UTF_8
+        );
+
+        Files.move(
+                temporary,
+                file,
+                StandardCopyOption.REPLACE_EXISTING
+        );
     }
 
     // =====================================================================
     // Carga
     // =====================================================================
 
-    private synchronized void load() {
+    /**
+     * Lee el archivo completo en mapas temporales y solamente los
+     * aplica si no hubo errores. Nunca queda una carga a medias.
+     */
+    private synchronized boolean load() {
+        Map<String, GachaDefinition> loadedGachas =
+                new LinkedHashMap<>();
+
+        Map<String, GachaChestLink> loadedChests =
+                new LinkedHashMap<>();
+
         if (!Files.exists(file)) {
-            return;
+            applyLoaded(
+                    loadedGachas,
+                    loadedChests
+            );
+
+            return true;
         }
 
         try {
@@ -682,19 +788,26 @@ public final class GachaManager {
                         JsonObject rewardJson =
                                 element.getAsJsonObject();
 
+                        int rewardId =
+                                rewardJson
+                                        .get("id")
+                                        .getAsInt();
+
                         ItemStack item =
                                 decodeItem(
                                         rewardJson.get("item")
                                 );
 
                         if (item.isEmpty()) {
+                            definition.addUnavailableReward(
+                                    new GachaDefinition.UnavailableReward(
+                                            rewardId,
+                                            rewardJson
+                                    )
+                            );
+
                             continue;
                         }
-
-                        int rewardId =
-                                rewardJson
-                                        .get("id")
-                                        .getAsInt();
 
                         int amount =
                                 rewardJson
@@ -749,6 +862,8 @@ public final class GachaManager {
                                                 .getAsInt()
                                 )
                         );
+                    } else {
+                        definition.setUnavailableKey(keyJson);
                     }
                 }
 
@@ -821,11 +936,15 @@ public final class GachaManager {
 
                         if (options != null) {
                             settings.setParticle(options);
+                        } else {
+                            settings.setUnavailableParticle(
+                                    particleJson.get("options")
+                            );
                         }
                     }
                 }
 
-                gachas.put(
+                loadedGachas.put(
                         id,
                         definition
                 );
@@ -868,7 +987,7 @@ public final class GachaManager {
                                     gacha
                             );
 
-                    chestLinks.put(
+                    loadedChests.put(
                             chestKey(
                                     dimension,
                                     pos
@@ -878,19 +997,45 @@ public final class GachaManager {
                 }
             }
 
+            applyLoaded(
+                    loadedGachas,
+                    loadedChests
+            );
+
             CraftersGacha.LOGGER.info(
                     "CraftersGacha: {} gachas y {} cofres cargados.",
                     gachas.size(),
                     chestLinks.size()
             );
 
+            return true;
+
         } catch (IOException | RuntimeException exception) {
+            saveBlocked = true;
+            lastSaveOk = false;
+
             CraftersGacha.LOGGER.error(
-                    "No se pudo cargar {}.",
+                    "No se pudo cargar {}. El archivo NO se modificará hasta que lo corrijas y uses /gacha reload.",
                     file,
                     exception
             );
+
+            return false;
         }
+    }
+
+    private void applyLoaded(
+            Map<String, GachaDefinition> loadedGachas,
+            Map<String, GachaChestLink> loadedChests
+    ) {
+        gachas.clear();
+        gachas.putAll(loadedGachas);
+
+        chestLinks.clear();
+        chestLinks.putAll(loadedChests);
+
+        saveBlocked = false;
+        lastSaveOk = true;
     }
 
     // =====================================================================
@@ -904,19 +1049,18 @@ public final class GachaManager {
         );
     }
 
+    /*
+     * Los codecs son estrictos a propósito: un resultado parcial podría
+     * guardar o entregar un objeto sin algunos de sus componentes.
+     */
+
     private JsonElement encodeItem(ItemStack stack) {
         return ItemStack.CODEC
                 .encodeStart(
                         jsonOps(),
                         stack
                 )
-                .resultOrPartial(message ->
-                        CraftersGacha.LOGGER.error(
-                                "Error serializando ItemStack: {}",
-                                message
-                        )
-                )
-                .orElse(JsonNull.INSTANCE);
+                .getOrThrow();
     }
 
     private ItemStack decodeItem(JsonElement json) {
@@ -929,12 +1073,13 @@ public final class GachaManager {
                         jsonOps(),
                         json
                 )
-                .resultOrPartial(message ->
+                .ifError(error ->
                         CraftersGacha.LOGGER.error(
                                 "Error leyendo ItemStack: {}",
-                                message
+                                error.message()
                         )
                 )
+                .result()
                 .orElse(ItemStack.EMPTY);
     }
 
@@ -950,13 +1095,7 @@ public final class GachaManager {
                         jsonOps(),
                         particle
                 )
-                .resultOrPartial(message ->
-                        CraftersGacha.LOGGER.error(
-                                "Error serializando partícula: {}",
-                                message
-                        )
-                )
-                .orElse(JsonNull.INSTANCE);
+                .getOrThrow();
     }
 
     private ParticleOptions decodeParticle(
@@ -971,12 +1110,13 @@ public final class GachaManager {
                         jsonOps(),
                         json
                 )
-                .resultOrPartial(message ->
+                .ifError(error ->
                         CraftersGacha.LOGGER.error(
                                 "Error leyendo partícula: {}",
-                                message
+                                error.message()
                         )
                 )
-                .orElse(ParticleTypes.ENCHANT);
+                .result()
+                .orElse(null);
     }
 }

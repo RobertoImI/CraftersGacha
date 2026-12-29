@@ -1,5 +1,7 @@
 package org.crafterscr.craftersgacha.data;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.world.item.ItemStack;
@@ -38,6 +40,22 @@ public final class GachaDefinition {
 
     private KeyRequirement key;
 
+    /**
+     * Premios guardados cuyo objeto no existe ahora mismo
+     * (por ejemplo, porque se quitó el mod que lo agregaba).
+     *
+     * No participan en las tiradas. Conservamos su JSON original
+     * para no borrarlos del archivo: si el mod vuelve, regresan solos.
+     */
+    private final List<UnavailableReward> unavailableRewards =
+            new ArrayList<>();
+
+    /**
+     * Lo mismo para la llave. Mientras no sea null el Gacha
+     * no se puede usar; de lo contrario pasaría a ser gratuito.
+     */
+    private JsonObject unavailableKey;
+
     private final List<String> hologramLines = new ArrayList<>();
 
     private final ParticleSettings particleSettings = new ParticleSettings();
@@ -65,6 +83,38 @@ public final class GachaDefinition {
 
     public void setKey(KeyRequirement key) {
         this.key = key;
+
+        // Una llave nueva (o quitarla) reemplaza a la no disponible.
+        this.unavailableKey = null;
+    }
+
+    public JsonObject getUnavailableKey() {
+        return unavailableKey;
+    }
+
+    public void setUnavailableKey(JsonObject unavailableKey) {
+        this.unavailableKey = unavailableKey;
+    }
+
+    public boolean hasUnavailableKey() {
+        return unavailableKey != null;
+    }
+
+    public List<UnavailableReward> getUnavailableRewards() {
+        return unavailableRewards;
+    }
+
+    /**
+     * Se usa al cargar desde JSON. Reserva el ID para que
+     * ningún premio nuevo lo reutilice.
+     */
+    public void addUnavailableReward(UnavailableReward reward) {
+        unavailableRewards.add(reward);
+
+        nextRewardId = Math.max(
+                nextRewardId,
+                reward.id() + 1
+        );
     }
 
     public List<String> getHologramLines() {
@@ -120,7 +170,8 @@ public final class GachaDefinition {
     }
 
     public boolean removeReward(int rewardId) {
-        return rewards.removeIf(reward -> reward.getId() == rewardId);
+        return rewards.removeIf(reward -> reward.getId() == rewardId)
+                || unavailableRewards.removeIf(reward -> reward.id() == rewardId);
     }
 
     /**
@@ -244,6 +295,15 @@ public final class GachaDefinition {
         }
     }
 
+    /**
+     * Premio que no se pudo leer, con su JSON original intacto.
+     */
+    public record UnavailableReward(
+            int id,
+            JsonObject json
+    ) {
+    }
+
     // ---------------------------------------------------------------------
     // Llave
     // ---------------------------------------------------------------------
@@ -282,6 +342,11 @@ public final class GachaDefinition {
          */
         private ParticleOptions particle = ParticleTypes.ENCHANT;
 
+        /**
+         * JSON original de una partícula que no se pudo leer.
+         */
+        private JsonElement unavailableParticle;
+
         private int count = 3;
 
         private double radius = 0.45D;
@@ -302,6 +367,15 @@ public final class GachaDefinition {
 
         public void setParticle(ParticleOptions particle) {
             this.particle = particle;
+            this.unavailableParticle = null;
+        }
+
+        public JsonElement getUnavailableParticle() {
+            return unavailableParticle;
+        }
+
+        public void setUnavailableParticle(JsonElement unavailableParticle) {
+            this.unavailableParticle = unavailableParticle;
         }
 
         public int getCount() {

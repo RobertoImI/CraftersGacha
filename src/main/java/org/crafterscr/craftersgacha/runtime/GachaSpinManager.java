@@ -53,6 +53,22 @@ public final class GachaSpinManager {
         }
 
         /*
+         * Si la llave es de un mod que no está instalado,
+         * bloqueamos el Gacha en vez de regalar tiradas.
+         */
+        if (consumeKey
+                && definition.hasUnavailableKey()) {
+
+            player.sendSystemMessage(
+                    Component.literal(
+                            "La llave de este gacha no está disponible. Avisa a un administrador."
+                    ).withStyle(ChatFormatting.RED)
+            );
+
+            return false;
+        }
+
+        /*
          * Validamos la llave antes de elegir/abrir.
          */
         if (consumeKey

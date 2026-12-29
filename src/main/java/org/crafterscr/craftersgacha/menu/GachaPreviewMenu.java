@@ -403,6 +403,23 @@ public final class GachaPreviewMenu extends ChestMenu {
     private ItemStack createKeyDisplay() {
 
         /*
+         * La llave configurada es de un mod que no está instalado.
+         */
+        if (definition.hasUnavailableKey()) {
+            return createNamedItem(
+                    new ItemStack(
+                            Items.BARRIER
+                    ),
+                    Component.literal(
+                                    "Costo: llave no disponible"
+                            )
+                            .withStyle(
+                                    ChatFormatting.RED
+                            )
+            );
+        }
+
+        /*
          * Gacha gratuito.
          */
         if (definition.getKey() == null) {

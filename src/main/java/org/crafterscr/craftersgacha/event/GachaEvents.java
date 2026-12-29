@@ -6,6 +6,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.level.block.ChestBlock;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
@@ -311,6 +312,63 @@ public final class GachaEvents {
                 player.serverLevel(),
                 event.getPos()
         );
+    }
+
+    /**
+     * Impide que un jugador normal una su cofre a un cofre Gacha.
+     *
+     * Cuando se lanza este evento el bloque ya está colocado, así que
+     * getChest() puede ver si quedó unido a un Gacha. Al cancelarlo,
+     * NeoForge retira el bloque y devuelve el objeto.
+     *
+     * Agachado sí puede ponerlo al lado, porque no se unen.
+     */
+    @SubscribeEvent
+    public static void onBlockPlace(
+            BlockEvent.EntityPlaceEvent event
+    ) {
+        if (!(event.getLevel()
+                instanceof ServerLevel level)
+                || !(event.getPlacedBlock().getBlock()
+                instanceof ChestBlock)) {
+            return;
+        }
+
+        if (event.getEntity() instanceof ServerPlayer admin
+                && admin.hasPermissions(2)) {
+            return;
+        }
+
+        GachaManager manager =
+                GachaManager.get(
+                        level.getServer()
+                );
+
+        if (manager.getChest(
+                level,
+                event.getPos()
+        ) == null) {
+            return;
+        }
+
+        event.setCanceled(true);
+
+        if (event.getEntity() instanceof ServerPlayer player) {
+            player.sendSystemMessage(
+                    Component.literal(
+                                    "No puedes unir un cofre a un cofre de Gacha."
+                            )
+                            .withStyle(
+                                    ChatFormatting.RED
+                            )
+            );
+
+            /*
+             * El cliente ya descontó el cofre de la mano:
+             * reenviamos el inventario para que lo vea de vuelta.
+             */
+            player.containerMenu.sendAllDataToRemote();
+        }
     }
 
     // =====================================================================

@@ -26,6 +26,7 @@ import org.crafterscr.craftersgacha.util.GachaBlockUtil;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.stream.Stream;
 
 /**
  * Árbol completo de /gacha.
@@ -81,14 +82,17 @@ public final class GachaCommands {
                     }
 
                     List<String> rewardIds =
-                            definition
-                                    .getRewards()
-                                    .stream()
-                                    .map(reward ->
-                                            Integer.toString(
-                                                    reward.getId()
-                                            )
+                            Stream.concat(
+                                            definition
+                                                    .getRewards()
+                                                    .stream()
+                                                    .map(GachaDefinition.Reward::getId),
+                                            definition
+                                                    .getUnavailableRewards()
+                                                    .stream()
+                                                    .map(GachaDefinition.UnavailableReward::id)
                                     )
+                                    .map(String::valueOf)
                                     .toList();
 
                     return SharedSuggestionProvider.suggest(
@@ -1233,7 +1237,8 @@ public final class GachaCommands {
             return 0;
         }
 
-        if (definition.getRewards().isEmpty()) {
+        if (definition.getRewards().isEmpty()
+                && definition.getUnavailableRewards().isEmpty()) {
             source.sendSuccess(
                     () -> Component.literal(
                             "El gacha no tiene premios."
@@ -1283,6 +1288,20 @@ public final class GachaCommands {
                                     + formatPercent(chance)
                                     + "%"
                     ),
+                    false
+            );
+        }
+
+        for (GachaDefinition.UnavailableReward reward :
+                definition.getUnavailableRewards()) {
+
+            source.sendSuccess(
+                    () -> Component.literal(
+                            "#"
+                                    + reward.id()
+                                    + " | NO DISPONIBLE: "
+                                    + reward.json().get("item")
+                    ).withStyle(ChatFormatting.RED),
                     false
             );
         }
@@ -1891,9 +1910,16 @@ public final class GachaCommands {
     private static int save(
             CommandSourceStack source
     ) {
-        GachaManager
-                .get(source.getServer())
-                .save();
+        boolean saved =
+                GachaManager
+                        .get(source.getServer())
+                        .save();
+
+        if (!saved) {
+            warnNotSaved(source);
+
+            return 0;
+        }
 
         success(
                 source,
@@ -1939,7 +1965,18 @@ public final class GachaCommands {
                         source.getServer()
                 );
 
-        manager.reload();
+        if (!manager.reload()) {
+            source.sendFailure(
+                    Component.literal(
+                            "gachas.json tiene un error y no se recargó. "
+                                    + "Se mantiene la configuración anterior. "
+                                    + "Corrige el archivo (el detalle está en la consola) "
+                                    + "y repite /gacha reload."
+                    )
+            );
+
+            return 0;
+        }
 
         HologramService.refreshAllLoaded(
                 source.getServer()
@@ -2003,6 +2040,35 @@ public final class GachaCommands {
                                 ChatFormatting.GREEN
                         ),
                 false
+        );
+
+        /*
+         * El cambio está en memoria, pero avisamos si no llegó al disco.
+         */
+        if (!GachaManager
+                .get(source.getServer())
+                .isLastSaveOk()) {
+
+            warnNotSaved(source);
+        }
+    }
+
+    private static void warnNotSaved(
+            CommandSourceStack source
+    ) {
+        boolean blocked =
+                GachaManager
+                        .get(source.getServer())
+                        .isSaveBlocked();
+
+        source.sendFailure(
+                Component.literal(
+                        blocked
+                                ? "ATENCIÓN: no se está guardando porque gachas.json tiene un error. "
+                                + "Corrígelo y usa /gacha reload. "
+                                + "Lo que cambies antes de eso se perderá."
+                                : "ATENCIÓN: no se pudo guardar gachas.json. Revisa la consola."
+                )
         );
     }
 
